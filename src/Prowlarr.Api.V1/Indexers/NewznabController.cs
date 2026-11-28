@@ -177,7 +177,7 @@ namespace NzbDrone.Api.V1.Indexers
                 case "music":
                 case "book":
                 case "movie":
-                    var results = await _releaseSearchService.Search(request, new List<int> { indexerDef.Id }, false);
+                    var results = await _releaseSearchService.Search(request, new List<int> { indexerDef.Id }, false, HttpContext.RequestAborted);
 
                     var blockedIndexerStatusPost = GetBlockedIndexerStatus(indexer);
 
