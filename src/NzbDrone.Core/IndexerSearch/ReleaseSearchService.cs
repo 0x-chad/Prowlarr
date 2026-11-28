@@ -228,7 +228,7 @@ namespace NzbDrone.Core.IndexerSearch
             try
             {
                 var searchTask = searchAction(indexer);
-                var timeout = GetIndexerTimeout(indexer);
+                var timeout = GetIndexerTimeout();
                 using var timeoutCancellationSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 var timeoutTask = _timeoutService.Wait(timeout, timeoutCancellationSource.Token);
 
@@ -315,14 +315,11 @@ namespace NzbDrone.Core.IndexerSearch
             return Array.Empty<ReleaseInfo>();
         }
 
-        private static TimeSpan GetIndexerTimeout(IIndexer indexer)
+        private static TimeSpan GetIndexerTimeout()
         {
-            const int defaultTimeoutSeconds = 100;
+            const int indexerSearchTimeoutSeconds = 3;
 
-            var configuredTimeout = (indexer.Definition.Settings as IIndexerSettings)?.BaseSettings?.QueryTimeout ?? defaultTimeoutSeconds;
-            var timeoutSeconds = Math.Clamp(configuredTimeout, IndexerBaseSettings.MinQueryTimeout, IndexerBaseSettings.MaxQueryTimeout);
-
-            return TimeSpan.FromSeconds(timeoutSeconds);
+            return TimeSpan.FromSeconds(indexerSearchTimeoutSeconds);
         }
 
         private List<ReleaseInfo> DeDupeReleases(IList<ReleaseInfo> releases)

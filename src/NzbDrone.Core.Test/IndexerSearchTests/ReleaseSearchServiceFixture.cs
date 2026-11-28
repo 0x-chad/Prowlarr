@@ -145,7 +145,7 @@ namespace NzbDrone.Core.Test.IndexerSearchTests
         }
 
         [Test]
-        public async Task should_apply_the_configured_timeout_to_each_indexer()
+        public async Task should_apply_a_three_second_timeout_to_each_indexer()
         {
             var firstIndexer = BuildIndexer(1, "First", 10);
             var secondIndexer = BuildIndexer(2, "Second", 30);
@@ -166,7 +166,7 @@ namespace NzbDrone.Core.Test.IndexerSearchTests
 
             await Subject.Search(new NewznabRequest { t = "search" }, new List<int>(), false);
 
-            observedTimeouts.Should().BeEquivalentTo(new[] { TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30) });
+            observedTimeouts.Should().BeEquivalentTo(new[] { TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3) });
         }
 
         [Test]
