@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using NLog;
 using NzbDrone.Common.Instrumentation.Extensions;
@@ -16,7 +17,20 @@ namespace NzbDrone.Core.IndexerSearch
 {
     public interface IReleaseSearchService
     {
-        Task<NewznabResults> Search(NewznabRequest request, List<int> indexerIds, bool interactiveSearch);
+        Task<NewznabResults> Search(NewznabRequest request, List<int> indexerIds, bool interactiveSearch, CancellationToken cancellationToken = default);
+    }
+
+    public interface IIndexerSearchTimeoutService
+    {
+        Task Wait(TimeSpan timeout, CancellationToken cancellationToken);
+    }
+
+    public class IndexerSearchTimeoutService : IIndexerSearchTimeoutService
+    {
+        public Task Wait(TimeSpan timeout, CancellationToken cancellationToken)
+        {
+            return Task.Delay(timeout, cancellationToken);
+        }
     }
 
     public class ReleaseSearchService : IReleaseSearchService
@@ -24,32 +38,35 @@ namespace NzbDrone.Core.IndexerSearch
         private readonly IIndexerLimitService _indexerLimitService;
         private readonly IEventAggregator _eventAggregator;
         private readonly IIndexerFactory _indexerFactory;
+        private readonly IIndexerSearchTimeoutService _timeoutService;
         private readonly Logger _logger;
 
         public ReleaseSearchService(IEventAggregator eventAggregator,
                                 IIndexerFactory indexerFactory,
                                 IIndexerLimitService indexerLimitService,
+                                IIndexerSearchTimeoutService timeoutService,
                                 Logger logger)
         {
             _eventAggregator = eventAggregator;
             _indexerFactory = indexerFactory;
             _indexerLimitService = indexerLimitService;
+            _timeoutService = timeoutService;
             _logger = logger;
         }
 
-        public Task<NewznabResults> Search(NewznabRequest request, List<int> indexerIds, bool interactiveSearch)
+        public Task<NewznabResults> Search(NewznabRequest request, List<int> indexerIds, bool interactiveSearch, CancellationToken cancellationToken = default)
         {
             return request.t switch
             {
-                "movie" => MovieSearch(request, indexerIds, interactiveSearch),
-                "music" => MusicSearch(request, indexerIds, interactiveSearch),
-                "tvsearch" => TvSearch(request, indexerIds, interactiveSearch),
-                "book" => BookSearch(request, indexerIds, interactiveSearch),
-                _ => BasicSearch(request, indexerIds, interactiveSearch)
+                "movie" => MovieSearch(request, indexerIds, interactiveSearch, cancellationToken),
+                "music" => MusicSearch(request, indexerIds, interactiveSearch, cancellationToken),
+                "tvsearch" => TvSearch(request, indexerIds, interactiveSearch, cancellationToken),
+                "book" => BookSearch(request, indexerIds, interactiveSearch, cancellationToken),
+                _ => BasicSearch(request, indexerIds, interactiveSearch, cancellationToken)
             };
         }
 
-        private async Task<NewznabResults> MovieSearch(NewznabRequest request, List<int> indexerIds, bool interactiveSearch)
+        private async Task<NewznabResults> MovieSearch(NewznabRequest request, List<int> indexerIds, bool interactiveSearch, CancellationToken cancellationToken)
         {
             var searchSpec = Get<MovieSearchCriteria>(request, indexerIds, interactiveSearch);
 
@@ -62,12 +79,12 @@ namespace NzbDrone.Core.IndexerSearch
             searchSpec.Year = request.year;
             searchSpec.Genre = request.genre;
 
-            var releases = await Dispatch(indexer => indexer.Fetch(searchSpec), searchSpec);
+            var releases = await Dispatch(indexer => indexer.Fetch(searchSpec), searchSpec, cancellationToken);
 
             return new NewznabResults { Releases = DeDupeReleases(releases) };
         }
 
-        private async Task<NewznabResults> MusicSearch(NewznabRequest request, List<int> indexerIds, bool interactiveSearch)
+        private async Task<NewznabResults> MusicSearch(NewznabRequest request, List<int> indexerIds, bool interactiveSearch, CancellationToken cancellationToken)
         {
             var searchSpec = Get<MusicSearchCriteria>(request, indexerIds, interactiveSearch);
 
@@ -78,12 +95,12 @@ namespace NzbDrone.Core.IndexerSearch
             searchSpec.Track = request.track;
             searchSpec.Year = request.year;
 
-            var releases = await Dispatch(indexer => indexer.Fetch(searchSpec), searchSpec);
+            var releases = await Dispatch(indexer => indexer.Fetch(searchSpec), searchSpec, cancellationToken);
 
             return new NewznabResults { Releases = DeDupeReleases(releases) };
         }
 
-        private async Task<NewznabResults> TvSearch(NewznabRequest request, List<int> indexerIds, bool interactiveSearch)
+        private async Task<NewznabResults> TvSearch(NewznabRequest request, List<int> indexerIds, bool interactiveSearch, CancellationToken cancellationToken)
         {
             var searchSpec = Get<TvSearchCriteria>(request, indexerIds, interactiveSearch);
 
@@ -101,12 +118,12 @@ namespace NzbDrone.Core.IndexerSearch
             searchSpec.Year = request.year;
             searchSpec.Genre = request.genre;
 
-            var releases = await Dispatch(indexer => indexer.Fetch(searchSpec), searchSpec);
+            var releases = await Dispatch(indexer => indexer.Fetch(searchSpec), searchSpec, cancellationToken);
 
             return new NewznabResults { Releases = DeDupeReleases(releases) };
         }
 
-        private async Task<NewznabResults> BookSearch(NewznabRequest request, List<int> indexerIds, bool interactiveSearch)
+        private async Task<NewznabResults> BookSearch(NewznabRequest request, List<int> indexerIds, bool interactiveSearch, CancellationToken cancellationToken)
         {
             var searchSpec = Get<BookSearchCriteria>(request, indexerIds, interactiveSearch);
 
@@ -116,16 +133,16 @@ namespace NzbDrone.Core.IndexerSearch
             searchSpec.Year = request.year;
             searchSpec.Genre = request.genre;
 
-            var releases = await Dispatch(indexer => indexer.Fetch(searchSpec), searchSpec);
+            var releases = await Dispatch(indexer => indexer.Fetch(searchSpec), searchSpec, cancellationToken);
 
             return new NewznabResults { Releases = DeDupeReleases(releases) };
         }
 
-        private async Task<NewznabResults> BasicSearch(NewznabRequest request, List<int> indexerIds, bool interactiveSearch)
+        private async Task<NewznabResults> BasicSearch(NewznabRequest request, List<int> indexerIds, bool interactiveSearch, CancellationToken cancellationToken)
         {
             var searchSpec = Get<BasicSearchCriteria>(request, indexerIds, interactiveSearch);
 
-            var releases = await Dispatch(indexer => indexer.Fetch(searchSpec), searchSpec);
+            var releases = await Dispatch(indexer => indexer.Fetch(searchSpec), searchSpec, cancellationToken);
 
             return new NewznabResults { Releases = DeDupeReleases(releases) };
         }
@@ -156,7 +173,7 @@ namespace NzbDrone.Core.IndexerSearch
             return spec;
         }
 
-        private async Task<IList<ReleaseInfo>> Dispatch(Func<IIndexer, Task<IndexerPageableQueryResult>> searchAction, SearchCriteriaBase criteriaBase)
+        private async Task<IList<ReleaseInfo>> Dispatch(Func<IIndexer, Task<IndexerPageableQueryResult>> searchAction, SearchCriteriaBase criteriaBase, CancellationToken cancellationToken)
         {
             var indexers = _indexerFactory.Enabled();
 
@@ -190,7 +207,7 @@ namespace NzbDrone.Core.IndexerSearch
 
             _logger.ProgressInfo("Searching indexer(s): [{0}] for {1}", string.Join(", ", indexers.Select(i => i.Definition.Name).ToList()), criteriaBase.ToString());
 
-            var tasks = indexers.Select(x => DispatchIndexer(searchAction, x, criteriaBase));
+            var tasks = indexers.Select(x => DispatchIndexer(searchAction, x, criteriaBase, cancellationToken));
 
             var batch = await Task.WhenAll(tasks);
 
@@ -201,7 +218,7 @@ namespace NzbDrone.Core.IndexerSearch
             return reports;
         }
 
-        private async Task<IList<ReleaseInfo>> DispatchIndexer(Func<IIndexer, Task<IndexerPageableQueryResult>> searchAction, IIndexer indexer, SearchCriteriaBase criteriaBase)
+        private async Task<IList<ReleaseInfo>> DispatchIndexer(Func<IIndexer, Task<IndexerPageableQueryResult>> searchAction, IIndexer indexer, SearchCriteriaBase criteriaBase, CancellationToken cancellationToken)
         {
             if (_indexerLimitService.AtQueryLimit((IndexerDefinition)indexer.Definition))
             {
@@ -210,7 +227,30 @@ namespace NzbDrone.Core.IndexerSearch
 
             try
             {
-                var indexerReports = await searchAction(indexer);
+                var searchTask = searchAction(indexer);
+                var timeout = GetIndexerTimeout();
+                using var timeoutCancellationSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                var timeoutTask = _timeoutService.Wait(timeout, timeoutCancellationSource.Token);
+
+                if (await Task.WhenAny(searchTask, timeoutTask) != searchTask)
+                {
+                    await timeoutTask;
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    _ = searchTask.ContinueWith(
+                        task => _logger.Debug(task.Exception, "Indexer search completed with an error after timing out"),
+                        CancellationToken.None,
+                        TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default);
+
+                    _eventAggregator.PublishEvent(new IndexerQueryEvent(indexer.Definition.Id, criteriaBase, new IndexerQueryResult()));
+                    _logger.Warn("Indexer {0} timed out after {1} seconds while searching for {2}", indexer.Definition.Name, timeout.TotalSeconds, criteriaBase);
+
+                    return Array.Empty<ReleaseInfo>();
+                }
+
+                timeoutCancellationSource.Cancel();
+                var indexerReports = await searchTask;
 
                 var releases = indexerReports.Releases;
 
@@ -262,6 +302,10 @@ namespace NzbDrone.Core.IndexerSearch
 
                 return releases;
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
             catch (Exception e)
             {
                 _eventAggregator.PublishEvent(new IndexerQueryEvent(indexer.Definition.Id, criteriaBase, new IndexerQueryResult()));
@@ -269,6 +313,13 @@ namespace NzbDrone.Core.IndexerSearch
             }
 
             return Array.Empty<ReleaseInfo>();
+        }
+
+        private static TimeSpan GetIndexerTimeout()
+        {
+            const int indexerSearchTimeoutSeconds = 3;
+
+            return TimeSpan.FromSeconds(indexerSearchTimeoutSeconds);
         }
 
         private List<ReleaseInfo> DeDupeReleases(IList<ReleaseInfo> releases)

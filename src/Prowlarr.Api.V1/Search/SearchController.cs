@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
@@ -152,12 +153,12 @@ namespace Prowlarr.Api.V1.Search
 
         [HttpGet]
         [Produces("application/json")]
-        public Task<List<ReleaseResource>> GetAll([FromQuery] SearchResource payload)
+        public Task<List<ReleaseResource>> GetAll([FromQuery] SearchResource payload, CancellationToken cancellationToken)
         {
-            return GetSearchReleases(payload);
+            return GetSearchReleases(payload, cancellationToken);
         }
 
-        private async Task<List<ReleaseResource>> GetSearchReleases([FromQuery] SearchResource payload)
+        private async Task<List<ReleaseResource>> GetSearchReleases([FromQuery] SearchResource payload, CancellationToken cancellationToken)
         {
             try
             {
@@ -175,7 +176,7 @@ namespace Prowlarr.Api.V1.Search
 
                 request.QueryToParams();
 
-                var result = await _releaseSearchService.Search(request, payload.IndexerIds, true);
+                var result = await _releaseSearchService.Search(request, payload.IndexerIds, true, cancellationToken);
                 var releases = result.Releases;
 
                 return MapReleases(releases, Request.GetServerUrl());
@@ -183,6 +184,10 @@ namespace Prowlarr.Api.V1.Search
             catch (SearchFailedException ex)
             {
                 throw new NzbDroneClientException(HttpStatusCode.BadRequest, ex.Message);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {
